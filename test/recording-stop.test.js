@@ -98,7 +98,10 @@ test("recordings end even when FFmpeg overruns or ignores the stop request", asy
     const scheduled = await until(async () => (await (await fetch(`${baseUrl}/recordings`)).json())
       .find((item) => item.schedule_id === scheduleId));
     assert.equal(scheduled.stop_at, stopAt);
+    const listed = async () => (await (await fetch(`${baseUrl}/schedules`)).json()).map((item) => item.id);
+    assert.deepEqual(await listed(), [scheduleId], "a running schedule stays listed");
     await finished(scheduled.id);
+    assert.deepEqual(await listed(), [], "a finished one-time schedule is removed");
 
     const expired = await post("/schedules", { ...schedule, stop_at: new Date(Date.now() - 1000).toISOString() });
     assert.match(expired.error, /future/);

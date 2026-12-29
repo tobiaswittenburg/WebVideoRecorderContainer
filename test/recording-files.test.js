@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
@@ -85,7 +85,15 @@ test("completed recordings have downloadable links and are not counted as active
     const missingFileResponse = await fetch(`${baseUrl}/api/recordings/${missingFileId}/file`);
     assert.equal(missingFileResponse.status, 404);
 
-    insertRecording.run("active-recording.mkv", path.join(recordingsDir, "active-recording.mkv"), "recording");
+    const remove = (id) => fetch(`${baseUrl}/api/recordings/${id}`, { method: "DELETE" });
+    assert.equal((await remove(completedId)).status, 204);
+    await assert.rejects(access(filePath), { code: "ENOENT" });
+    assert.equal((await remove(completedId)).status, 404);
+    assert.equal((await remove(missingFileId)).status, 204, "a row without a file can still be deleted");
+    insertRecording.run(name, filePath, "completed");
+
+    const activeId = Number(insertRecording.run("active-recording.mkv", path.join(recordingsDir, "active-recording.mkv"), "recording").lastInsertRowid);
+    assert.equal((await remove(activeId)).status, 409, "an active recording cannot be deleted");
     const activeStatusResponse = await fetch(`${baseUrl}/api/status`);
     assert.equal((await activeStatusResponse.json()).activeRecordings, 1);
 

@@ -60,11 +60,20 @@ async function loadPlaylists() {
   }));
 }
 
+let schedulesHtml;
 async function loadSchedules() {
   const schedules = await api("/api/schedules");
-  $("#schedules").innerHTML = schedules.length ? `<table><thead><tr><th>Channel</th><th>Next run</th><th>Recurrence</th><th></th></tr></thead><tbody>${schedules.map((schedule) =>
-    `<tr><td>${escapeHtml(schedule.channel_name)}</td><td>${escapeHtml(schedule.next_run)}</td><td>${escapeHtml(schedule.recurrence)}</td><td class="actions"><button class="secondary" data-toggle-schedule="${schedule.id}" data-enabled="${schedule.enabled ? "0":"1"}">${schedule.enabled ? "Disable":"Enable"}</button><button class="danger" data-delete-schedule="${schedule.id}">Delete</button></td></tr>`
-  ).join("")}</tbody></table>` : "<p>No schedules.</p>";
+  const formatTime = (value) => new Date(value).toLocaleString([], { dateStyle:"medium", timeStyle:"short" });
+  const html = schedules.length ? `<table><thead><tr><th>Channel</th><th>Start</th><th>End</th><th>Recurrence</th><th></th></tr></thead><tbody>${schedules.map((schedule) => {
+    // A running one-time schedule must not be re-enabled, as that would record it twice.
+    const toggle = schedule.running && schedule.recurrence === "once" ? "" :
+      `<button class="secondary" data-toggle-schedule="${schedule.id}" data-enabled="${schedule.enabled ? "0":"1"}">${schedule.enabled ? "Disable":"Enable"}</button>`;
+    return `<tr><td>${escapeHtml(schedule.channel_name)}</td><td>${escapeHtml(formatTime(schedule.start_at))}</td><td>${escapeHtml(formatTime(schedule.stop_at))}</td><td>${escapeHtml(schedule.recurrence)}</td><td class="actions">${toggle}<button class="danger" data-delete-schedule="${schedule.id}">Delete</button></td></tr>`;
+  }).join("")}</tbody></table>` : "<p>No schedules.</p>";
+  // Leave the table alone when nothing changed, so polling does not steal focus.
+  if (html === schedulesHtml) return;
+  schedulesHtml = html;
+  $("#schedules").innerHTML = html;
   document.querySelectorAll("[data-toggle-schedule]").forEach((button) => button.addEventListener("click", async () => {
     await api(`/api/schedules/${button.dataset.toggleSchedule}`, { method:"PATCH", body:JSON.stringify({ enabled: button.dataset.enabled === "1" }) });
     await loadSchedules();
@@ -81,7 +90,7 @@ async function loadRecordings() {
     api("/api/status")
   ]);
   $("#recording-list").innerHTML = recordings.length ? `<table><thead><tr><th>Channel</th><th>File</th><th>Status</th><th>Started</th><th></th></tr></thead><tbody>${recordings.map((recording) =>
-    `<tr><td>${escapeHtml(recording.channel_name || "Unknown")}</td><td><a href="/api/recordings/${recording.id}/file">${escapeHtml(recording.name)}</a></td><td>${escapeHtml(recording.status)}</td><td>${escapeHtml(recording.started_at || "")}</td><td>${recording.status === "recording" ? `<button class="danger" data-stop-recording="${recording.id}">Stop</button>` : ""}</td></tr>`
+    `<tr><td>${escapeHtml(recording.channel_name || "Unknown")}</td><td><a href="/api/recordings/${recording.id}/file">${escapeHtml(recording.name)}</a></td><td>${escapeHtml(recording.status)}</td><td>${escapeHtml(recording.started_at || "")}</td><td>${recording.status === "recording" ? `<button class="danger" data-stop-recording="${recording.id}">Stop</button>` : recording.status === "stopping" ? "" : `<button class="danger" data-delete-recording="${recording.id}" data-name="${escapeHtml(recording.name)}">Delete</button>`}</td></tr>`
   ).join("")}</tbody></table>` : "<p>No recordings.</p>";
   if (status.version) $("#version").textContent = `Web Video Recorder ${status.version}`;
   $("#status").hidden = status.activeRecordings === 0;
@@ -89,6 +98,12 @@ async function loadRecordings() {
   $("#status").textContent = `${status.activeRecordings} active recording${status.activeRecordings === 1 ? "" : "s"}`;
   document.querySelectorAll("[data-stop-recording]").forEach((button) => button.addEventListener("click", async () => {
     await api(`/api/recordings/${button.dataset.stopRecording}/stop`, { method:"POST" });
+    await loadRecordings();
+  }));
+  document.querySelectorAll("[data-delete-recording]").forEach((button) => button.addEventListener("click", async () => {
+    if (!confirm(`Delete "${button.dataset.name}"?\n\nThis deletes the data and the file.`)) return;
+    try { await api(`/api/recordings/${button.dataset.deleteRecording}`, { method:"DELETE" }); }
+    catch (error) { alert(error.message); }
     await loadRecordings();
   }));
 }
@@ -159,3 +174,4 @@ document.querySelector('[name="stop_at"]').value = toLocal(later);
 
 refresh().catch((error) => alert(error.message));
 setInterval(loadRecordings, 5000);
+setInterval(loadSchedules, 5000);

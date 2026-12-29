@@ -64,6 +64,11 @@ db.exec(`
   );
 `);
 
+// Set once a one-time schedule has run, so it can be told apart from one the user disabled.
+if (!db.prepare("PRAGMA table_info(schedules)").all().some((column) => column.name === "fired")) {
+  db.exec("ALTER TABLE schedules ADD COLUMN fired INTEGER NOT NULL DEFAULT 0");
+}
+
 const activeJobs = new Map();
 const messages = [];
 
@@ -301,8 +306,7 @@ async function runScheduledJobs() {
         addMessage("warning", `Scheduled recording missed: its stop time ${new Date(endAt).toISOString()} has passed`);
       }
       if (schedule.recurrence === "once") {
-        db.prepare("UPDATE schedules SET enabled = 0, next_run = ? WHERE id = ?")
-          .run(schedule.next_run, schedule.id);
+        db.prepare("UPDATE schedules SET enabled = 0, fired = 1 WHERE id = ?").run(schedule.id);
       } else {
         const following = nextRecurringDate(new Date(schedule.next_run), schedule.recurrence);
         db.prepare("UPDATE schedules SET next_run = ?, start_at = ?, stop_at = ? WHERE id = ?")
@@ -383,11 +387,18 @@ app.delete("/api/playlists/:id", (req, res) => {
 });
 
 app.get("/api/schedules", (_req, res) => {
+  // One-time schedules drop out once their recording has ended or their time has passed.
   res.json(db.prepare(`
-    SELECT schedules.*, channels.name AS channel_name
-    FROM schedules JOIN channels ON channels.id = schedules.channel_id
-    ORDER BY schedules.next_run
-  `).all());
+    SELECT * FROM (
+      SELECT schedules.*, channels.name AS channel_name, EXISTS (
+        SELECT 1 FROM recordings
+        WHERE recordings.schedule_id = schedules.id AND recordings.status IN ('recording', 'stopping')
+      ) AS running
+      FROM schedules JOIN channels ON channels.id = schedules.channel_id
+    )
+    WHERE recurrence != 'once' OR running OR (fired = 0 AND stop_at > ?)
+    ORDER BY next_run
+  `).all(new Date().toISOString()));
 });
 
 app.post("/api/schedules", (req, res) => {
@@ -467,6 +478,28 @@ app.get("/api/recordings/:id/file", async (req, res, next) => {
     if (error.code === "ENOENT") return res.status(404).json({ error: "Recording file not found" });
     return next(error);
   });
+});
+
+app.delete("/api/recordings/:id", async (req, res, next) => {
+  const recordingId = Number(req.params.id);
+  if (!Number.isSafeInteger(recordingId) || recordingId < 1) {
+    return res.status(400).json({ error: "Invalid recording ID" });
+  }
+
+  const recording = db.prepare("SELECT name, file_path, status FROM recordings WHERE id = ?").get(recordingId);
+  if (!recording) return res.status(404).json({ error: "Recording not found" });
+  if (["recording", "stopping"].includes(recording.status)) {
+    return res.status(409).json({ error: "Stop the recording before deleting it" });
+  }
+
+  // The base name keeps the deletion inside the recordings directory; unlink never follows symlinks.
+  try {
+    await fsp.unlink(path.join(recordingsDir, path.basename(recording.file_path || recording.name)));
+  } catch (error) {
+    if (error.code !== "ENOENT") return next(error);
+  }
+  db.prepare("DELETE FROM recordings WHERE id = ?").run(recordingId);
+  res.status(204).end();
 });
 
 app.post("/api/record-now", async (req, res) => {
