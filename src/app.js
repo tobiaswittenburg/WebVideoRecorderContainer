@@ -83,6 +83,7 @@ async function loadRecordings() {
   $("#recording-list").innerHTML = recordings.length ? `<table><thead><tr><th>Channel</th><th>File</th><th>Status</th><th>Started</th><th></th></tr></thead><tbody>${recordings.map((recording) =>
     `<tr><td>${escapeHtml(recording.channel_name || "Unknown")}</td><td><a href="/api/recordings/${recording.id}/file">${escapeHtml(recording.name)}</a></td><td>${escapeHtml(recording.status)}</td><td>${escapeHtml(recording.started_at || "")}</td><td>${recording.status === "recording" ? `<button class="danger" data-stop-recording="${recording.id}">Stop</button>` : ""}</td></tr>`
   ).join("")}</tbody></table>` : "<p>No recordings.</p>";
+  if (status.version) $("#version").textContent = `Web Video Recorder ${status.version}`;
   $("#status").hidden = status.activeRecordings === 0;
   $("#status").dataset.active = String(status.activeRecordings > 0);
   $("#status").textContent = `${status.activeRecordings} active recording${status.activeRecordings === 1 ? "" : "s"}`;

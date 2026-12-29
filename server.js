@@ -323,7 +323,7 @@ app.use(express.static(fileURLToPath(new URL("./dist", import.meta.url))));
 
 app.get("/api/status", (_req, res) => {
   const result = db.prepare("SELECT COUNT(*) AS count FROM recordings WHERE status = 'recording'").get();
-  res.json({ ok: true, activeRecordings: result.count, messages });
+  res.json({ ok: true, version, activeRecordings: result.count, messages });
 });
 
 app.get("/api/channels", (_req, res) => {
