@@ -90,6 +90,18 @@ test("recordings end even when FFmpeg overruns or ignores the stop request", asy
     assert.ok(!args.includes("0"), "must not map every input stream, including empty subtitle tracks");
     await post(`/recordings/${manual.id}/stop`, {});
     assert.equal((await finished(manual.id)).status, "completed");
+
+    // A schedule that starts late must still end at its stop time.
+    const stopAt = new Date(Date.now() + 2000).toISOString();
+    const schedule = { channel_id: 1, start_at: new Date(Date.now() - 3_600_000).toISOString() };
+    const { id: scheduleId } = await post("/schedules", { ...schedule, stop_at: stopAt });
+    const scheduled = await until(async () => (await (await fetch(`${baseUrl}/recordings`)).json())
+      .find((item) => item.schedule_id === scheduleId));
+    assert.equal(scheduled.stop_at, stopAt);
+    await finished(scheduled.id);
+
+    const expired = await post("/schedules", { ...schedule, stop_at: new Date(Date.now() - 1000).toISOString() });
+    assert.match(expired.error, /future/);
   } finally {
     const exited = once(server, "exit");
     server.kill("SIGTERM");

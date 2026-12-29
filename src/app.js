@@ -139,8 +139,8 @@ $("#record-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = new FormData(event.currentTarget);
   const body = { channel_id:Number(data.get("channel_id")) };
-  if (data.get("stop_at")) body.stop_at = new Date(data.get("stop_at")).toISOString();
-  else if (data.get("duration_minutes")) body.duration_minutes = Number(data.get("duration_minutes"));
+  if (data.get("duration_minutes")) body.duration_minutes = Number(data.get("duration_minutes"));
+  else if (data.get("stop_at")) body.stop_at = new Date(data.get("stop_at")).toISOString();
   try {
     await api("/api/record-now", { method:"POST", body:JSON.stringify(body) });
     await loadRecordings();
@@ -155,7 +155,6 @@ const toLocal = (date) => {
 };
 document.querySelector('[name="start_at"]').value = toLocal(now);
 document.querySelector('[name="stop_at"]').value = toLocal(later);
-document.querySelector('#record [name="stop_at"]').value = toLocal(later);
 
 refresh().catch((error) => alert(error.message));
 setInterval(loadRecordings, 5000);

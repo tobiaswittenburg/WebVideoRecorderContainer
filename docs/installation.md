@@ -35,7 +35,7 @@ docker login ghcr.io -u <github-username>
 In `docker-compose.yml`, replace `build: .` with the image, then run `docker compose up -d`:
 
 ```yaml
-image: ghcr.io/tobiaswittenburg/webvideorecordercontainer:1.0.1
+image: ghcr.io/tobiaswittenburg/webvideorecordercontainer:1.0.2
 ```
 
 ## Check the container

@@ -286,7 +286,13 @@ async function runScheduledJobs() {
       const startAt = new Date(schedule.start_at);
       const stopAt = new Date(schedule.stop_at);
       const durationMs = Math.max(1000, stopAt.getTime() - startAt.getTime());
-      await startRecording(schedule.channel_id, schedule.id, new Date(Date.now() + durationMs).toISOString());
+      // End at the scheduled time, even if this run starts late.
+      const endAt = nextRun + durationMs;
+      if (endAt > Date.now()) {
+        await startRecording(schedule.channel_id, schedule.id, new Date(endAt).toISOString());
+      } else {
+        addMessage("warning", `Scheduled recording missed: its stop time ${new Date(endAt).toISOString()} has passed`);
+      }
       if (schedule.recurrence === "once") {
         db.prepare("UPDATE schedules SET enabled = 0, next_run = ? WHERE id = ?")
           .run(schedule.next_run, schedule.id);
@@ -388,6 +394,9 @@ app.post("/api/schedules", (req, res) => {
     return res.status(400).json({ error: "Valid channel, start time, and stop time are required" });
   }
   if (stopAt <= startAt) return res.status(400).json({ error: "Stop time must be after start time" });
+  if (recurrence === "once" && stopAt <= new Date()) {
+    return res.status(400).json({ error: "Stop time must be in the future" });
+  }
   if (!db.prepare("SELECT id FROM channels WHERE id = ?").get(channelId)) {
     return res.status(400).json({ error: "Channel not found" });
   }
