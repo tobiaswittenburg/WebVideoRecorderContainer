@@ -8,6 +8,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 
 const app = express();
+const { version } = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8"));
 app.use(express.json({ limit: "10mb" }));
 
 const configDir = process.env.CONFIG_DIR || "/config";
@@ -65,6 +66,12 @@ db.exec(`
 
 const activeJobs = new Map();
 const messages = [];
+
+// No FFmpeg process survives a restart, so unfinished rows would otherwise never change.
+db.prepare(`
+  UPDATE recordings SET status = 'failed', error = 'Interrupted by a server restart; the file may be incomplete'
+  WHERE status IN ('recording', 'stopping')
+`).run();
 
 function addMessage(level, message) {
   messages.unshift({ level, message, at: new Date().toISOString() });
@@ -504,5 +511,5 @@ setInterval(async () => {
 }, refreshIntervalMinutes * 60 * 1000).unref();
 
 app.listen(port, bindHost, () => {
-  addMessage("info", `Web Video Recorder listening on http://${bindHost}:${port}`);
+  addMessage("info", `Web Video Recorder ${version} listening on http://${bindHost}:${port}`);
 });

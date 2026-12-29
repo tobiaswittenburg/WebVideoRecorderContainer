@@ -43,7 +43,7 @@ test("completed recordings have downloadable links and are not counted as active
 
   const port = await unusedPort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, ["server.js"], {
+  const startServer = () => spawn(process.execPath, ["server.js"], {
     cwd: projectRoot,
     env: {
       ...process.env,
@@ -54,6 +54,7 @@ test("completed recordings have downloadable links and are not counted as active
     },
     stdio: "ignore"
   });
+  let server = startServer();
 
   try {
     await waitForServer(`${baseUrl}/api/status`, server);
@@ -87,6 +88,15 @@ test("completed recordings have downloadable links and are not counted as active
     insertRecording.run("active-recording.mkv", path.join(recordingsDir, "active-recording.mkv"), "recording");
     const activeStatusResponse = await fetch(`${baseUrl}/api/status`);
     assert.equal((await activeStatusResponse.json()).activeRecordings, 1);
+
+    // Unfinished rows left by a restart must not stay "recording" or "stopping".
+    const exited = once(server, "exit");
+    server.kill("SIGTERM");
+    await exited;
+    server = startServer();
+    await waitForServer(`${baseUrl}/api/status`, server);
+    const statuses = database.prepare("SELECT DISTINCT status FROM recordings ORDER BY status").all();
+    assert.deepEqual(statuses.map((row) => row.status), ["completed", "failed"]);
     database.close();
   } finally {
     if (server.exitCode === null && server.signalCode === null) {

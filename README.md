@@ -57,14 +57,14 @@ docker login ghcr.io -u <github-username>
 In `docker-compose.yml`, replace `build: .` with the image, then start the service:
 
 ```yaml
-image: ghcr.io/tobiaswittenburg/webvideorecordercontainer:1.0.2
+image: ghcr.io/tobiaswittenburg/webvideorecordercontainer:1.0.3
 ```
 
 ```sh
 docker compose up -d
 ```
 
-To publish a new release, set the version in `package.json`, commit and push to `main`, then push a matching tag such as `v1.0.3`.
+To publish a new release, set the version in `package.json`, commit and push to `main`, then push a matching tag such as `v1.0.4`.
 
 ## Configuration
 
