@@ -94,10 +94,11 @@ test("recordings end even when FFmpeg overruns or ignores the stop request", asy
     // A schedule that starts late must still end at its stop time.
     const stopAt = new Date(Date.now() + 2000).toISOString();
     const schedule = { channel_id: 1, start_at: new Date(Date.now() - 3_600_000).toISOString() };
-    const { id: scheduleId } = await post("/schedules", { ...schedule, stop_at: stopAt });
+    const { id: scheduleId } = await post("/schedules", { ...schedule, stop_at: stopAt, description: "  Evening news  " });
     const scheduled = await until(async () => (await (await fetch(`${baseUrl}/recordings`)).json())
       .find((item) => item.schedule_id === scheduleId));
     assert.equal(scheduled.stop_at, stopAt);
+    assert.equal(scheduled.description, "Evening news", "a recording inherits its schedule's description");
     const listed = async () => (await (await fetch(`${baseUrl}/schedules`)).json()).map((item) => item.id);
     assert.deepEqual(await listed(), [scheduleId], "a running schedule stays listed");
     await finished(scheduled.id);

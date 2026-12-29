@@ -12,6 +12,8 @@ Open **Channels** to add a stream URL directly or import an M3U/M3U8 playlist UR
 
 Open **Schedule**, select a channel, set start and stop times, then choose one-time, daily, or weekly recurrence. Schedules use the configured host/container timezone. Overlapping recordings are allowed.
 
+Both **Schedule** and **Record Now** accept an optional description (up to 200 characters), shown in the Scheduled and Recordings tables.
+
 The **Scheduled** table shows each schedule's next start and end. One-time schedules disappear from it once they have finished, failed, or expired; find the result under **Recordings**.
 
 Use **Record Now** to start immediately and choose either an absolute stop time or a duration. The recordings list shows the current status; an active recording can be stopped there. **Delete** removes a finished or failed recording from the list and deletes its file, after a confirmation.

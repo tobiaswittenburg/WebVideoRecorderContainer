@@ -64,10 +64,19 @@ db.exec(`
   );
 `);
 
-// Set once a one-time schedule has run, so it can be told apart from one the user disabled.
-if (!db.prepare("PRAGMA table_info(schedules)").all().some((column) => column.name === "fired")) {
-  db.exec("ALTER TABLE schedules ADD COLUMN fired INTEGER NOT NULL DEFAULT 0");
+// Columns added after the first release; existing databases are upgraded in place.
+for (const [table, column, definition] of [
+  // fired tells a one-time schedule that has run apart from one the user disabled.
+  ["schedules", "fired", "INTEGER NOT NULL DEFAULT 0"],
+  ["schedules", "description", "TEXT NOT NULL DEFAULT ''"],
+  ["recordings", "description", "TEXT NOT NULL DEFAULT ''"]
+]) {
+  if (!db.prepare(`PRAGMA table_info(${table})`).all().some((existing) => existing.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
 }
+
+const cleanDescription = (value) => String(value ?? "").trim().slice(0, 200);
 
 const activeJobs = new Map();
 const messages = [];
@@ -193,7 +202,7 @@ function ffmpegHeaders(headers) {
   return ["-headers", value];
 }
 
-async function startRecording(channelId, scheduleId = null, stopAt = null) {
+async function startRecording(channelId, scheduleId = null, stopAt = null, description = "") {
   const channel = db.prepare("SELECT * FROM channels WHERE id = ?").get(channelId);
   if (!channel) throw new Error("Channel not found");
 
@@ -211,9 +220,9 @@ async function startRecording(channelId, scheduleId = null, stopAt = null) {
   const duration = Math.max(1, Math.ceil((effectiveStop.getTime() - started.getTime()) / 1000));
   const filePath = safeFileName(channel.name, started);
   const result = db.prepare(`
-    INSERT INTO recordings (channel_id, schedule_id, name, file_path, status, started_at, stop_at)
-    VALUES (?, ?, ?, ?, 'recording', ?, ?)
-  `).run(channelId, scheduleId, path.basename(filePath), filePath, started.toISOString(), effectiveStop.toISOString());
+    INSERT INTO recordings (channel_id, schedule_id, name, file_path, status, started_at, stop_at, description)
+    VALUES (?, ?, ?, ?, 'recording', ?, ?, ?)
+  `).run(channelId, scheduleId, path.basename(filePath), filePath, started.toISOString(), effectiveStop.toISOString(), description);
   const recordingId = Number(result.lastInsertRowid);
 
   const args = [
@@ -301,7 +310,7 @@ async function runScheduledJobs() {
       // End at the scheduled time, even if this run starts late.
       const endAt = nextRun + durationMs;
       if (endAt > Date.now()) {
-        await startRecording(schedule.channel_id, schedule.id, new Date(endAt).toISOString());
+        await startRecording(schedule.channel_id, schedule.id, new Date(endAt).toISOString(), schedule.description);
       } else {
         addMessage("warning", `Scheduled recording missed: its stop time ${new Date(endAt).toISOString()} has passed`);
       }
@@ -419,9 +428,9 @@ app.post("/api/schedules", (req, res) => {
     return res.status(400).json({ error: "Channel not found" });
   }
   const result = db.prepare(`
-    INSERT INTO schedules (channel_id, start_at, stop_at, recurrence, next_run)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(channelId, startAt.toISOString(), stopAt.toISOString(), recurrence, startAt.toISOString());
+    INSERT INTO schedules (channel_id, start_at, stop_at, recurrence, next_run, description)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(channelId, startAt.toISOString(), stopAt.toISOString(), recurrence, startAt.toISOString(), cleanDescription(req.body.description));
   res.status(201).json({ id: Number(result.lastInsertRowid) });
 });
 
@@ -514,7 +523,7 @@ app.post("/api/record-now", async (req, res) => {
   }
   if (stopAt <= new Date()) return res.status(400).json({ error: "Stop time must be in the future" });
   try {
-    const recording = await startRecording(channelId, null, stopAt.toISOString());
+    const recording = await startRecording(channelId, null, stopAt.toISOString(), cleanDescription(req.body.description));
     res.status(201).json(recording);
   } catch (error) {
     res.status(400).json({ error: error.message });

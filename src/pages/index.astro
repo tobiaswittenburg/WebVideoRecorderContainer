@@ -27,6 +27,7 @@ import "../styles.css";
       <h2 id="schedule-heading">Schedule Recording</h2>
       <form id="schedule-form">
         <label>Channel<select name="channel_id" required></select></label>
+        <label>Description (optional)<input name="description" maxlength="200"></label>
         <div class="field-pair">
           <label>Start time<input name="start_at" type="datetime-local" required></label>
           <label>Stop time<input name="stop_at" type="datetime-local" required></label>
@@ -48,6 +49,7 @@ import "../styles.css";
       <h2 id="record-heading">Record Now</h2>
       <form id="record-form">
         <label>Channel<select name="channel_id" required></select></label>
+        <label>Description (optional)<input name="description" maxlength="200"></label>
         <div class="field-pair">
           <label>Absolute stop time<input name="stop_at" type="datetime-local"></label>
           <label>Or duration (minutes)<input name="duration_minutes" type="number" min="1"></label>

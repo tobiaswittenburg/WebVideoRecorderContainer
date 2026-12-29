@@ -346,10 +346,13 @@ td button {
   color: var(--accent-hover);
 }
 
+/* A table cell must stay a cell, or its row divider breaks. */
 .actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  white-space: nowrap;
+}
+
+.actions button + button {
+  margin-left: 8px;
 }
 
 #schedules > p,

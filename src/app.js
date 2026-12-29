@@ -64,11 +64,11 @@ let schedulesHtml;
 async function loadSchedules() {
   const schedules = await api("/api/schedules");
   const formatTime = (value) => new Date(value).toLocaleString([], { dateStyle:"medium", timeStyle:"short" });
-  const html = schedules.length ? `<table><thead><tr><th>Channel</th><th>Start</th><th>End</th><th>Recurrence</th><th></th></tr></thead><tbody>${schedules.map((schedule) => {
+  const html = schedules.length ? `<table><thead><tr><th>Channel</th><th>Description</th><th>Start</th><th>End</th><th>Recurrence</th><th></th></tr></thead><tbody>${schedules.map((schedule) => {
     // A running one-time schedule must not be re-enabled, as that would record it twice.
     const toggle = schedule.running && schedule.recurrence === "once" ? "" :
       `<button class="secondary" data-toggle-schedule="${schedule.id}" data-enabled="${schedule.enabled ? "0":"1"}">${schedule.enabled ? "Disable":"Enable"}</button>`;
-    return `<tr><td>${escapeHtml(schedule.channel_name)}</td><td>${escapeHtml(formatTime(schedule.start_at))}</td><td>${escapeHtml(formatTime(schedule.stop_at))}</td><td>${escapeHtml(schedule.recurrence)}</td><td class="actions">${toggle}<button class="danger" data-delete-schedule="${schedule.id}">Delete</button></td></tr>`;
+    return `<tr><td>${escapeHtml(schedule.channel_name)}</td><td>${escapeHtml(schedule.description)}</td><td>${escapeHtml(formatTime(schedule.start_at))}</td><td>${escapeHtml(formatTime(schedule.stop_at))}</td><td>${escapeHtml(schedule.recurrence)}</td><td class="actions">${toggle}<button class="danger" data-delete-schedule="${schedule.id}">Delete</button></td></tr>`;
   }).join("")}</tbody></table>` : "<p>No schedules.</p>";
   // Leave the table alone when nothing changed, so polling does not steal focus.
   if (html === schedulesHtml) return;
@@ -89,8 +89,8 @@ async function loadRecordings() {
     api("/api/recordings"),
     api("/api/status")
   ]);
-  $("#recording-list").innerHTML = recordings.length ? `<table><thead><tr><th>Channel</th><th>File</th><th>Status</th><th>Started</th><th></th></tr></thead><tbody>${recordings.map((recording) =>
-    `<tr><td>${escapeHtml(recording.channel_name || "Unknown")}</td><td><a href="/api/recordings/${recording.id}/file">${escapeHtml(recording.name)}</a></td><td>${escapeHtml(recording.status)}</td><td>${escapeHtml(recording.started_at || "")}</td><td>${recording.status === "recording" ? `<button class="danger" data-stop-recording="${recording.id}">Stop</button>` : recording.status === "stopping" ? "" : `<button class="danger" data-delete-recording="${recording.id}" data-name="${escapeHtml(recording.name)}">Delete</button>`}</td></tr>`
+  $("#recording-list").innerHTML = recordings.length ? `<table><thead><tr><th>Channel</th><th>Description</th><th>File</th><th>Status</th><th>Started</th><th></th></tr></thead><tbody>${recordings.map((recording) =>
+    `<tr><td>${escapeHtml(recording.channel_name || "Unknown")}</td><td>${escapeHtml(recording.description)}</td><td><a href="/api/recordings/${recording.id}/file">${escapeHtml(recording.name)}</a></td><td>${escapeHtml(recording.status)}</td><td>${escapeHtml(recording.started_at || "")}</td><td>${recording.status === "recording" ? `<button class="danger" data-stop-recording="${recording.id}">Stop</button>` : recording.status === "stopping" ? "" : `<button class="danger" data-delete-recording="${recording.id}" data-name="${escapeHtml(recording.name)}">Delete</button>`}</td></tr>`
   ).join("")}</tbody></table>` : "<p>No recordings.</p>";
   if (status.version) $("#version").textContent = `Web Video Recorder ${status.version}`;
   $("#status").hidden = status.activeRecordings === 0;
@@ -140,25 +140,29 @@ $("#playlist-form").addEventListener("submit", async (event) => {
 
 $("#schedule-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const data = new FormData(event.currentTarget);
+  const form = event.currentTarget;
+  const data = new FormData(form);
   const start = new Date(data.get("start_at"));
   const stop = new Date(data.get("stop_at"));
   try {
     await api("/api/schedules", { method:"POST", body:JSON.stringify({
-      channel_id:Number(data.get("channel_id")), start_at:start.toISOString(), stop_at:stop.toISOString(), recurrence:data.get("recurrence")
+      channel_id:Number(data.get("channel_id")), start_at:start.toISOString(), stop_at:stop.toISOString(), recurrence:data.get("recurrence"), description:data.get("description")
     }) });
+    form.elements.description.value = "";
     await loadSchedules();
   } catch (error) { alert(error.message); }
 });
 
 $("#record-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const data = new FormData(event.currentTarget);
-  const body = { channel_id:Number(data.get("channel_id")) };
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const body = { channel_id:Number(data.get("channel_id")), description:data.get("description") };
   if (data.get("duration_minutes")) body.duration_minutes = Number(data.get("duration_minutes"));
   else if (data.get("stop_at")) body.stop_at = new Date(data.get("stop_at")).toISOString();
   try {
     await api("/api/record-now", { method:"POST", body:JSON.stringify(body) });
+    form.elements.description.value = "";
     await loadRecordings();
   } catch (error) { alert(error.message); }
 });
