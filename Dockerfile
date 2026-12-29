@@ -1,4 +1,5 @@
-FROM node:24-alpine AS frontend
+# The static frontend is platform-independent, so build it natively.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend
 
 WORKDIR /app
 COPY package*.json ./

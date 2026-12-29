@@ -46,6 +46,26 @@ View container logs with:
 docker compose logs -f web-video-recorder
 ```
 
+### Use a released image
+
+Releases publish `linux/amd64` and `linux/arm64` images to the GitHub Container Registry. While the package is private, first sign in with a personal access token (classic) that has the `read:packages` scope:
+
+```sh
+docker login ghcr.io -u <github-username>
+```
+
+In `docker-compose.yml`, replace `build: .` with the image, then start the service:
+
+```yaml
+image: ghcr.io/tobiaswittenburg/webvideorecordercontainer:1.0.0
+```
+
+```sh
+docker compose up -d
+```
+
+To publish a new release, set the version in `package.json`, commit and push to `main`, then push a matching tag such as `v1.0.1`.
+
 ## Configuration
 
 Docker Compose reads these values from `.env`:

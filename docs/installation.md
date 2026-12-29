@@ -24,6 +24,20 @@ permalink: /installation/
 
 `HOST_IP=127.0.0.1` binds access to the host only. To access the app from other devices, use a specific trusted LAN address. The service has no login or authentication, so do not expose it through port forwarding or an unauthenticated reverse proxy.
 
+## Use a released image
+
+Instead of building on the host, you can use a released `linux/amd64` or `linux/arm64` image. While the package is private, first sign in with a personal access token (classic) that has the `read:packages` scope:
+
+```sh
+docker login ghcr.io -u <github-username>
+```
+
+In `docker-compose.yml`, replace `build: .` with the image, then run `docker compose up -d`:
+
+```yaml
+image: ghcr.io/tobiaswittenburg/webvideorecordercontainer:1.0.0
+```
+
 ## Check the container
 
 Follow application logs:
