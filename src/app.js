@@ -19,10 +19,12 @@ function escapeHtml(value) {
 }
 
 document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => {
-  document.querySelectorAll(".tab").forEach((item) => item.classList.remove("active"));
-  document.querySelectorAll(".panel").forEach((panel) => panel.classList.add("hidden"));
-  tab.classList.add("active");
-  document.getElementById(tab.dataset.tab).classList.remove("hidden");
+  document.querySelectorAll(".tab").forEach((item) => {
+    const active = item === tab;
+    item.classList.toggle("active", active);
+    item.setAttribute("aria-pressed", String(active));
+    document.getElementById(item.dataset.tab).classList.toggle("hidden", !active);
+  });
 }));
 
 async function loadChannels() {
@@ -74,10 +76,16 @@ async function loadSchedules() {
 }
 
 async function loadRecordings() {
-  const recordings = await api("/api/recordings");
+  const [recordings, status] = await Promise.all([
+    api("/api/recordings"),
+    api("/api/status")
+  ]);
   $("#recording-list").innerHTML = recordings.length ? `<table><thead><tr><th>Channel</th><th>File</th><th>Status</th><th>Started</th><th></th></tr></thead><tbody>${recordings.map((recording) =>
-    `<tr><td>${escapeHtml(recording.channel_name || "Unknown")}</td><td>${escapeHtml(recording.name)}</td><td>${escapeHtml(recording.status)}</td><td>${escapeHtml(recording.started_at || "")}</td><td>${recording.status === "recording" ? `<button class="danger" data-stop-recording="${recording.id}">Stop</button>` : ""}</td></tr>`
+    `<tr><td>${escapeHtml(recording.channel_name || "Unknown")}</td><td><a href="/api/recordings/${recording.id}/file">${escapeHtml(recording.name)}</a></td><td>${escapeHtml(recording.status)}</td><td>${escapeHtml(recording.started_at || "")}</td><td>${recording.status === "recording" ? `<button class="danger" data-stop-recording="${recording.id}">Stop</button>` : ""}</td></tr>`
   ).join("")}</tbody></table>` : "<p>No recordings.</p>";
+  $("#status").hidden = status.activeRecordings === 0;
+  $("#status").dataset.active = String(status.activeRecordings > 0);
+  $("#status").textContent = `${status.activeRecordings} active recording${status.activeRecordings === 1 ? "" : "s"}`;
   document.querySelectorAll("[data-stop-recording]").forEach((button) => button.addEventListener("click", async () => {
     await api(`/api/recordings/${button.dataset.stopRecording}/stop`, { method:"POST" });
     await loadRecordings();
@@ -89,8 +97,6 @@ async function refresh() {
   await loadPlaylists();
   await loadSchedules();
   await loadRecordings();
-  const status = await api("/api/status");
-  $("#status").textContent = `${status.activeRecordings} active recording${status.activeRecordings === 1 ? "" : "s"}`;
 }
 
 $("#channel-form").addEventListener("submit", async (event) => {

@@ -17,6 +17,7 @@ for (const formName of ["playlist", "channel"]) {
           value: "",
           innerHTML: "",
           textContent: "",
+          dataset: {},
           handlers: {},
           addEventListener(type, handler) { this.handlers[type] = handler; },
           reset() { this.resetCalled = true; }
@@ -52,6 +53,7 @@ for (const formName of ["playlist", "channel"]) {
     event = { currentTarget: form, preventDefault() {} };
     await form.handlers.submit(event);
     assert.equal(form.resetCalled, true);
+    assert.equal(element("#status").hidden, true);
     const submission = calls.findIndex((call) => call.method === "POST");
     assert.ok(submission >= 0);
     assert.ok(calls.slice(submission + 1).some((call) => call.url === "/api/channels" && !call.method));

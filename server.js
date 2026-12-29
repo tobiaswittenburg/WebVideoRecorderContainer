@@ -289,7 +289,8 @@ async function runScheduledJobs() {
 app.use(express.static(fileURLToPath(new URL("./dist", import.meta.url))));
 
 app.get("/api/status", (_req, res) => {
-  res.json({ ok: true, activeRecordings: activeJobs.size, messages });
+  const result = db.prepare("SELECT COUNT(*) AS count FROM recordings WHERE status = 'recording'").get();
+  res.json({ ok: true, activeRecordings: result.count, messages });
 });
 
 app.get("/api/channels", (_req, res) => {
@@ -395,6 +396,41 @@ app.get("/api/recordings", (_req, res) => {
     FROM recordings LEFT JOIN channels ON channels.id = recordings.channel_id
     ORDER BY recordings.id DESC LIMIT 200
   `).all());
+});
+
+app.get("/api/recordings/:id/file", async (req, res, next) => {
+  const recordingId = Number(req.params.id);
+  if (!Number.isSafeInteger(recordingId) || recordingId < 1) {
+    return res.status(400).json({ error: "Invalid recording ID" });
+  }
+
+  const recording = db.prepare("SELECT name, file_path FROM recordings WHERE id = ?").get(recordingId);
+  if (!recording) return res.status(404).json({ error: "Recording not found" });
+
+  const recordingsRoot = await fsp.realpath(recordingsDir);
+  const candidatePath = path.resolve(recordingsRoot, path.basename(recording.file_path || recording.name));
+  let filePath;
+  try {
+    filePath = await fsp.realpath(candidatePath);
+  } catch (error) {
+    if (error.code === "ENOENT") return res.status(404).json({ error: "Recording file not found" });
+    return next(error);
+  }
+
+  const relativePath = path.relative(recordingsRoot, filePath);
+  if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
+    return res.status(404).json({ error: "Recording file not found" });
+  }
+  if (!(await fsp.stat(filePath)).isFile()) {
+    return res.status(404).json({ error: "Recording file not found" });
+  }
+
+  res.download(filePath, path.basename(recording.name), (error) => {
+    if (!error) return;
+    if (res.headersSent) return next(error);
+    if (error.code === "ENOENT") return res.status(404).json({ error: "Recording file not found" });
+    return next(error);
+  });
 });
 
 app.post("/api/record-now", async (req, res) => {

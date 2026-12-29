@@ -6,28 +6,31 @@ import "../styles.css";
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111a20">
   <title>Web Video Recorder</title>
 </head>
 <body>
   <main>
     <header>
       <h1>Web Video Recorder</h1>
-      <div id="status" class="status"></div>
+      <div id="status" class="status" role="status" aria-live="polite" aria-atomic="true" hidden></div>
     </header>
 
-    <nav>
-      <button class="tab active" data-tab="schedule">Schedule</button>
-      <button class="tab" data-tab="record">Record Now</button>
-      <button class="tab" data-tab="channels">Channels</button>
-      <button class="tab" data-tab="recordings">Recordings</button>
+    <nav aria-label="Recorder sections">
+      <button type="button" class="tab active" data-tab="schedule" aria-controls="schedule" aria-pressed="true">Schedule</button>
+      <button type="button" class="tab" data-tab="record" aria-controls="record" aria-pressed="false">Record Now</button>
+      <button type="button" class="tab" data-tab="channels" aria-controls="channels" aria-pressed="false">Channels</button>
+      <button type="button" class="tab" data-tab="recordings" aria-controls="recordings" aria-pressed="false">Recordings</button>
     </nav>
 
-    <section id="schedule" class="panel">
-      <h2>Schedule Recording</h2>
+    <section id="schedule" class="panel" aria-labelledby="schedule-heading">
+      <h2 id="schedule-heading">Schedule Recording</h2>
       <form id="schedule-form">
         <label>Channel<select name="channel_id" required></select></label>
-        <label>Start time<input name="start_at" type="datetime-local" required></label>
-        <label>Stop time<input name="stop_at" type="datetime-local" required></label>
+        <div class="field-pair">
+          <label>Start time<input name="start_at" type="datetime-local" required></label>
+          <label>Stop time<input name="stop_at" type="datetime-local" required></label>
+        </div>
         <label>Recurrence
           <select name="recurrence">
             <option value="once">One time</option>
@@ -38,21 +41,23 @@ import "../styles.css";
         <button type="submit">Schedule Recording</button>
       </form>
       <h3>Scheduled</h3>
-      <div id="schedules"></div>
+      <div id="schedules" class="table-scroll" role="region" aria-label="Scheduled recordings" tabindex="0"></div>
     </section>
 
-    <section id="record" class="panel hidden">
-      <h2>Record Now</h2>
+    <section id="record" class="panel hidden" aria-labelledby="record-heading">
+      <h2 id="record-heading">Record Now</h2>
       <form id="record-form">
         <label>Channel<select name="channel_id" required></select></label>
-        <label>Absolute stop time<input name="stop_at" type="datetime-local"></label>
-        <label>Or duration (minutes)<input name="duration_minutes" type="number" min="1"></label>
+        <div class="field-pair">
+          <label>Absolute stop time<input name="stop_at" type="datetime-local"></label>
+          <label>Or duration (minutes)<input name="duration_minutes" type="number" min="1"></label>
+        </div>
         <button type="submit">Start Recording</button>
       </form>
     </section>
 
-    <section id="channels" class="panel hidden">
-      <h2>Channels</h2>
+    <section id="channels" class="panel hidden" aria-labelledby="channels-heading">
+      <h2 id="channels-heading">Channels</h2>
       <div class="grid">
         <form id="channel-form">
           <h3>Add one channel</h3>
@@ -69,14 +74,14 @@ import "../styles.css";
         </form>
       </div>
       <h3>Saved channels</h3>
-      <div id="channel-list"></div>
+      <div id="channel-list" class="table-scroll" role="region" aria-label="Saved channels" tabindex="0"></div>
       <h3>Playlist sources</h3>
-      <div id="playlist-list"></div>
+      <div id="playlist-list" class="table-scroll" role="region" aria-label="Playlist sources" tabindex="0"></div>
     </section>
 
-    <section id="recordings" class="panel hidden">
-      <h2>Recordings</h2>
-      <div id="recording-list"></div>
+    <section id="recordings" class="panel hidden" aria-labelledby="recordings-heading">
+      <h2 id="recordings-heading">Recordings</h2>
+      <div id="recording-list" class="table-scroll" role="region" aria-label="Recordings" tabindex="0"></div>
     </section>
   </main>
   <script src="../app.js"></script>
