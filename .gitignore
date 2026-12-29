@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.astro/
+
+# Local environment files; keep the example configuration in version control.
+.env
+.env.*
+!.env.example
+
+# Persistent application data and recordings.
+config/
+recordings/
+
+# macOS
+.DS_Store

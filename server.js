@@ -1,0 +1,443 @@
+import express from "express";
+import { DatabaseSync } from "node:sqlite";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+
+const app = express();
+app.use(express.json({ limit: "10mb" }));
+
+const configDir = process.env.CONFIG_DIR || "/config";
+const recordingsDir = process.env.RECORDINGS_DIR || "/recordings";
+const port = Number(process.env.PORT || 3000);
+const bindHost = process.env.BIND_HOST || "0.0.0.0";
+const refreshIntervalMinutes = Number(process.env.PLAYLIST_REFRESH_MINUTES || 360);
+const minFreeBytes = Number(process.env.MIN_FREE_BYTES || 1024 * 1024 * 1024);
+
+await fsp.mkdir(configDir, { recursive: true });
+await fsp.mkdir(recordingsDir, { recursive: true });
+
+const db = new DatabaseSync(path.join(configDir, "app.sqlite"));
+db.exec(`
+  CREATE TABLE IF NOT EXISTS channels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    headers TEXT NOT NULL DEFAULT '{}',
+    source TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS playlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL UNIQUE,
+    last_refreshed TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS schedules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id INTEGER NOT NULL,
+    start_at TEXT NOT NULL,
+    stop_at TEXT NOT NULL,
+    recurrence TEXT NOT NULL DEFAULT 'once',
+    next_run TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS recordings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id INTEGER,
+    schedule_id INTEGER,
+    name TEXT NOT NULL,
+    file_path TEXT,
+    status TEXT NOT NULL,
+    error TEXT,
+    started_at TEXT,
+    stop_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+
+const activeJobs = new Map();
+const messages = [];
+
+function addMessage(level, message) {
+  messages.unshift({ level, message, at: new Date().toISOString() });
+  if (messages.length > 100) messages.pop();
+  console.log(`[${level}] ${message}`);
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function parseM3u(text) {
+  const channels = [];
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  let current = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith("#EXTINF")) {
+      const match = line.match(/#EXTINF[^,]*,(.*)$/);
+      const name = match?.[1]?.trim() || "Unnamed channel";
+      current = { name, url: "", headers: {} };
+      const attributeMatch = [...line.matchAll(/([a-zA-Z0-9_-]+)="([^"]*)"/g)];
+      for (const [, key, value] of attributeMatch) {
+        if (/^(tvg-name|name)$/i.test(key) && value) current.name = value;
+      }
+      continue;
+    }
+    if (line.startsWith("#EXTVLCOPT:")) {
+      if (current) {
+        const match = line.match(/^#EXTVLCOPT:([^=]+)=(.*)$/);
+        if (match) {
+          const key = match[1].trim();
+          const value = match[2].trim();
+          if (/http-user-agent/i.test(key)) current.headers["User-Agent"] = value;
+          else if (/http-referrer/i.test(key)) current.headers["Referer"] = value;
+          else current.headers[key] = value;
+        }
+      }
+      continue;
+    }
+    if (line.startsWith("#")) continue;
+    if (current) {
+      current.url = line;
+      channels.push(current);
+      current = null;
+    }
+  }
+  return channels.filter((channel) => channel.url);
+}
+
+async function importPlaylist(url, name, replace = false) {
+  const response = await fetch(url, { headers: { "User-Agent": "WebVideoRecorder/1.0" } });
+  if (!response.ok) throw new Error(`Playlist fetch failed: HTTP ${response.status}`);
+  const channels = parseM3u(await response.text());
+  if (!channels.length) throw new Error("No channels found in playlist");
+
+  const insert = db.prepare("INSERT INTO channels (name, url, headers, source) VALUES (?, ?, ?, ?)");
+  if (replace) {
+    db.prepare("DELETE FROM channels WHERE source = ?").run(url);
+  }
+  for (const channel of channels) {
+    const existing = db.prepare("SELECT id FROM channels WHERE url = ?").get(channel.url);
+    if (existing) {
+      db.prepare("UPDATE channels SET name = ?, headers = ?, source = ? WHERE id = ?")
+        .run(channel.name, JSON.stringify(channel.headers), url, existing.id);
+    } else {
+      insert.run(channel.name, channel.url, JSON.stringify(channel.headers), url);
+    }
+  }
+  db.prepare("UPDATE playlists SET last_refreshed = datetime('now') WHERE url = ?").run(url);
+  addMessage("info", `Imported ${channels.length} channels from ${name}`);
+  return channels.length;
+}
+
+function channelRow(row) {
+  return { ...row, headers: JSON.parse(row.headers || "{}") };
+}
+
+async function freeBytes() {
+  try {
+    const stats = await fsp.statfs(recordingsDir);
+    return stats.bavail * stats.bsize;
+  } catch {
+    const temp = await fsp.stat(recordingsDir);
+    return temp.size;
+  }
+}
+
+function safeFileName(channelName, start) {
+  const timestamp = start.toISOString().replace(/[:.]/g, "-").replace("T", "_").replace("Z", "");
+  const base = channelName
+    .replace(/[<>:"/\\|?*\u0000-\u001F]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120) || "Recording";
+  let file = path.join(recordingsDir, `${base}_${timestamp}.mkv`);
+  let suffix = 1;
+  while (fs.existsSync(file)) {
+    file = path.join(recordingsDir, `${base}_${timestamp}_${suffix}.mkv`);
+    suffix++;
+  }
+  return file;
+}
+
+function ffmpegHeaders(headers) {
+  if (!headers || !Object.keys(headers).length) return [];
+  const value = Object.entries(headers).map(([key, header]) => `${key}: ${header}\r\n`).join("");
+  return ["-headers", value];
+}
+
+async function startRecording(channelId, scheduleId = null, stopAt = null) {
+  const channel = db.prepare("SELECT * FROM channels WHERE id = ?").get(channelId);
+  if (!channel) throw new Error("Channel not found");
+
+  const free = await freeBytes();
+  if (free < minFreeBytes) {
+    const message = `Recording blocked: less than ${Math.round(minFreeBytes / 1024 / 1024)} MB free in recordings volume`;
+    addMessage("warning", message);
+    throw new Error(message);
+  }
+
+  const started = new Date();
+  const effectiveStop = stopAt ? new Date(stopAt) : new Date(started.getTime() + 60 * 60 * 1000);
+  if (!(effectiveStop instanceof Date) || Number.isNaN(effectiveStop.getTime())) throw new Error("Invalid stop time");
+
+  const duration = Math.max(1, Math.ceil((effectiveStop.getTime() - started.getTime()) / 1000));
+  const filePath = safeFileName(channel.name, started);
+  const result = db.prepare(`
+    INSERT INTO recordings (channel_id, schedule_id, name, file_path, status, started_at, stop_at)
+    VALUES (?, ?, ?, ?, 'recording', ?, ?)
+  `).run(channelId, scheduleId, path.basename(filePath), filePath, started.toISOString(), effectiveStop.toISOString());
+  const recordingId = Number(result.lastInsertRowid);
+
+  const args = [
+    "-hide_banner",
+    "-loglevel", "warning",
+    ...ffmpegHeaders(JSON.parse(channel.headers || "{}")),
+    "-i", channel.url,
+    "-map", "0",
+    "-c", "copy",
+    "-t", String(duration),
+    "-f", "matroska",
+    "-y",
+    filePath
+  ];
+  const process = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+  activeJobs.set(recordingId, process);
+  let stderr = "";
+  process.stderr.on("data", (chunk) => {
+    stderr = (stderr + chunk.toString()).slice(-4000);
+  });
+  process.on("error", (error) => {
+    db.prepare("UPDATE recordings SET status = 'failed', error = ? WHERE id = ?")
+      .run(error.message, recordingId);
+    activeJobs.delete(recordingId);
+    addMessage("error", `Recording failed: ${channel.name}: ${error.message}`);
+  });
+  process.on("exit", (code) => {
+    activeJobs.delete(recordingId);
+    if (code === 0) {
+      db.prepare("UPDATE recordings SET status = 'completed', error = NULL WHERE id = ?").run(recordingId);
+      addMessage("info", `Completed recording: ${channel.name}`);
+    } else if (!activeJobs.has(recordingId)) {
+      db.prepare("UPDATE recordings SET status = 'failed', error = ? WHERE id = ?")
+        .run(stderr || `ffmpeg exited with code ${code}`, recordingId);
+      addMessage("error", `Recording failed: ${channel.name}`);
+    }
+  });
+  addMessage("info", `Started recording: ${channel.name}`);
+  return { id: recordingId, name: path.basename(filePath), status: "recording" };
+}
+
+function stopActiveRecording(recordingId) {
+  const process = activeJobs.get(recordingId);
+  if (!process) return false;
+  process.kill("SIGTERM");
+  db.prepare("UPDATE recordings SET status = 'stopping' WHERE id = ?").run(recordingId);
+  return true;
+}
+
+function nextRecurringDate(current, recurrence) {
+  const date = new Date(current);
+  if (recurrence === "daily") date.setDate(date.getDate() + 1);
+  if (recurrence === "weekly") date.setDate(date.getDate() + 7);
+  return date;
+}
+
+async function runScheduledJobs() {
+  const now = Date.now();
+  const rows = db.prepare("SELECT * FROM schedules WHERE enabled = 1").all();
+  for (const schedule of rows) {
+    const nextRun = new Date(schedule.next_run).getTime();
+    if (!Number.isFinite(nextRun) || nextRun > now) continue;
+    try {
+      const startAt = new Date(schedule.start_at);
+      const stopAt = new Date(schedule.stop_at);
+      const durationMs = Math.max(1000, stopAt.getTime() - startAt.getTime());
+      await startRecording(schedule.channel_id, schedule.id, new Date(Date.now() + durationMs).toISOString());
+      if (schedule.recurrence === "once") {
+        db.prepare("UPDATE schedules SET enabled = 0, next_run = ? WHERE id = ?")
+          .run(schedule.next_run, schedule.id);
+      } else {
+        const following = nextRecurringDate(new Date(schedule.next_run), schedule.recurrence);
+        db.prepare("UPDATE schedules SET next_run = ?, start_at = ?, stop_at = ? WHERE id = ?")
+          .run(
+            following.toISOString(),
+            following.toISOString(),
+            new Date(following.getTime() + durationMs).toISOString(),
+            schedule.id
+          );
+      }
+    } catch (error) {
+      addMessage("warning", `Scheduled recording skipped: ${error.message}`);
+    }
+  }
+}
+
+app.use(express.static(fileURLToPath(new URL("./dist", import.meta.url))));
+
+app.get("/api/status", (_req, res) => {
+  res.json({ ok: true, activeRecordings: activeJobs.size, messages });
+});
+
+app.get("/api/channels", (_req, res) => {
+  res.json(db.prepare("SELECT * FROM channels ORDER BY name COLLATE NOCASE").all().map(channelRow));
+});
+
+app.post("/api/channels", (req, res) => {
+  const name = String(req.body.name || "").trim();
+  const url = String(req.body.url || "").trim();
+  if (!name || !url) return res.status(400).json({ error: "Name and URL are required" });
+  const headers = req.body.headers && typeof req.body.headers === "object" ? req.body.headers : {};
+  const result = db.prepare("INSERT INTO channels (name, url, headers, source) VALUES (?, ?, ?, NULL)")
+    .run(name, url, JSON.stringify(headers));
+  res.status(201).json({ id: Number(result.lastInsertRowid), name, url, headers });
+});
+
+app.delete("/api/channels/:id", (req, res) => {
+  db.prepare("DELETE FROM channels WHERE id = ?").run(req.params.id);
+  res.status(204).end();
+});
+
+app.get("/api/playlists", (_req, res) => {
+  res.json(db.prepare("SELECT * FROM playlists ORDER BY name COLLATE NOCASE").all());
+});
+
+app.post("/api/playlists", async (req, res) => {
+  const url = String(req.body.url || "").trim();
+  const name = String(req.body.name || "").trim() || "Imported playlist";
+  if (!url) return res.status(400).json({ error: "Playlist URL is required" });
+  try {
+    const existing = db.prepare("SELECT id FROM playlists WHERE url = ?").get(url);
+    if (!existing) db.prepare("INSERT INTO playlists (name, url) VALUES (?, ?)").run(name, url);
+    const count = await importPlaylist(url, name, true);
+    res.status(201).json({ name, url, imported: count });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.post("/api/playlists/:id/refresh", async (req, res) => {
+  const playlist = db.prepare("SELECT * FROM playlists WHERE id = ?").get(req.params.id);
+  if (!playlist) return res.status(404).json({ error: "Playlist not found" });
+  try {
+    const count = await importPlaylist(playlist.url, playlist.name, true);
+    res.json({ imported: count });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.delete("/api/playlists/:id", (req, res) => {
+  const playlist = db.prepare("SELECT * FROM playlists WHERE id = ?").get(req.params.id);
+  if (!playlist) return res.status(404).json({ error: "Playlist not found" });
+  db.prepare("DELETE FROM playlists WHERE id = ?").run(req.params.id);
+  db.prepare("DELETE FROM channels WHERE source = ?").run(playlist.url);
+  res.status(204).end();
+});
+
+app.get("/api/schedules", (_req, res) => {
+  res.json(db.prepare(`
+    SELECT schedules.*, channels.name AS channel_name
+    FROM schedules JOIN channels ON channels.id = schedules.channel_id
+    ORDER BY schedules.next_run
+  `).all());
+});
+
+app.post("/api/schedules", (req, res) => {
+  const channelId = Number(req.body.channel_id);
+  const startAt = new Date(req.body.start_at);
+  const stopAt = new Date(req.body.stop_at);
+  const recurrence = ["once", "daily", "weekly"].includes(req.body.recurrence)
+    ? req.body.recurrence
+    : "once";
+  if (!channelId || Number.isNaN(startAt.getTime()) || Number.isNaN(stopAt.getTime())) {
+    return res.status(400).json({ error: "Valid channel, start time, and stop time are required" });
+  }
+  if (stopAt <= startAt) return res.status(400).json({ error: "Stop time must be after start time" });
+  if (!db.prepare("SELECT id FROM channels WHERE id = ?").get(channelId)) {
+    return res.status(400).json({ error: "Channel not found" });
+  }
+  const result = db.prepare(`
+    INSERT INTO schedules (channel_id, start_at, stop_at, recurrence, next_run)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(channelId, startAt.toISOString(), stopAt.toISOString(), recurrence, startAt.toISOString());
+  res.status(201).json({ id: Number(result.lastInsertRowid) });
+});
+
+app.patch("/api/schedules/:id", (req, res) => {
+  const enabled = req.body.enabled ? 1 : 0;
+  const result = db.prepare("UPDATE schedules SET enabled = ? WHERE id = ?").run(enabled, req.params.id);
+  if (!result.changes) return res.status(404).json({ error: "Schedule not found" });
+  res.json({ ok: true });
+});
+
+app.delete("/api/schedules/:id", (req, res) => {
+  db.prepare("DELETE FROM schedules WHERE id = ?").run(req.params.id);
+  res.status(204).end();
+});
+
+app.get("/api/recordings", (_req, res) => {
+  res.json(db.prepare(`
+    SELECT recordings.*, channels.name AS channel_name
+    FROM recordings LEFT JOIN channels ON channels.id = recordings.channel_id
+    ORDER BY recordings.id DESC LIMIT 200
+  `).all());
+});
+
+app.post("/api/record-now", async (req, res) => {
+  const channelId = Number(req.body.channel_id);
+  let stopAt;
+  if (req.body.stop_at) stopAt = new Date(req.body.stop_at);
+  if (req.body.duration_minutes) {
+    stopAt = new Date(Date.now() + Number(req.body.duration_minutes) * 60 * 1000);
+  }
+  if (!channelId || !stopAt || Number.isNaN(stopAt.getTime())) {
+    return res.status(400).json({ error: "Channel and a valid stop time or duration are required" });
+  }
+  if (stopAt <= new Date()) return res.status(400).json({ error: "Stop time must be in the future" });
+  try {
+    const recording = await startRecording(channelId, null, stopAt.toISOString());
+    res.status(201).json(recording);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.post("/api/recordings/:id/stop", (req, res) => {
+  if (stopActiveRecording(Number(req.params.id))) return res.json({ ok: true });
+  res.status(404).json({ error: "Recording is not active" });
+});
+
+app.post("/api/parse-m3u", (req, res) => {
+  const text = String(req.body.text || "");
+  res.json(parseM3u(text));
+});
+
+setInterval(runScheduledJobs, 1000).unref();
+setInterval(async () => {
+  const playlists = db.prepare("SELECT * FROM playlists").all();
+  for (const playlist of playlists) {
+    try {
+      await importPlaylist(playlist.url, playlist.name, true);
+    } catch (error) {
+      addMessage("warning", `Playlist refresh failed for ${playlist.name}: ${error.message}`);
+    }
+  }
+}, refreshIntervalMinutes * 60 * 1000).unref();
+
+app.listen(port, bindHost, () => {
+  addMessage("info", `Web Video Recorder listening on http://${bindHost}:${port}`);
+});

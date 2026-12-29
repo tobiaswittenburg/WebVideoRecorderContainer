@@ -1,0 +1,21 @@
+{
+  "name": "web-video-recorder",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "prestart": "npm run build",
+    "start": "node server.js",
+    "dev": "astro dev",
+    "dev:server": "node --watch server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "astro": "^7.5.4",
+    "cookie": "^2.0.2"
+  }
+}

@@ -1,0 +1,84 @@
+---
+import "../styles.css";
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Web Video Recorder</title>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Web Video Recorder</h1>
+      <div id="status" class="status"></div>
+    </header>
+
+    <nav>
+      <button class="tab active" data-tab="schedule">Schedule</button>
+      <button class="tab" data-tab="record">Record Now</button>
+      <button class="tab" data-tab="channels">Channels</button>
+      <button class="tab" data-tab="recordings">Recordings</button>
+    </nav>
+
+    <section id="schedule" class="panel">
+      <h2>Schedule Recording</h2>
+      <form id="schedule-form">
+        <label>Channel<select name="channel_id" required></select></label>
+        <label>Start time<input name="start_at" type="datetime-local" required></label>
+        <label>Stop time<input name="stop_at" type="datetime-local" required></label>
+        <label>Recurrence
+          <select name="recurrence">
+            <option value="once">One time</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
+        </label>
+        <button type="submit">Schedule Recording</button>
+      </form>
+      <h3>Scheduled</h3>
+      <div id="schedules"></div>
+    </section>
+
+    <section id="record" class="panel hidden">
+      <h2>Record Now</h2>
+      <form id="record-form">
+        <label>Channel<select name="channel_id" required></select></label>
+        <label>Absolute stop time<input name="stop_at" type="datetime-local"></label>
+        <label>Or duration (minutes)<input name="duration_minutes" type="number" min="1"></label>
+        <button type="submit">Start Recording</button>
+      </form>
+    </section>
+
+    <section id="channels" class="panel hidden">
+      <h2>Channels</h2>
+      <div class="grid">
+        <form id="channel-form">
+          <h3>Add one channel</h3>
+          <label>Name<input name="name" required></label>
+          <label>Stream URL<input name="url" type="url" required></label>
+          <label>HTTP headers (JSON)<textarea name="headers" placeholder='{"User-Agent":"Example"}'></textarea></label>
+          <button type="submit">Save Channel</button>
+        </form>
+        <form id="playlist-form">
+          <h3>Import playlist</h3>
+          <label>Name<input name="name"></label>
+          <label>Playlist URL<input name="url" type="url" required></label>
+          <button type="submit">Import Playlist</button>
+        </form>
+      </div>
+      <h3>Saved channels</h3>
+      <div id="channel-list"></div>
+      <h3>Playlist sources</h3>
+      <div id="playlist-list"></div>
+    </section>
+
+    <section id="recordings" class="panel hidden">
+      <h2>Recordings</h2>
+      <div id="recording-list"></div>
+    </section>
+  </main>
+  <script src="../app.js"></script>
+</body>
+</html>

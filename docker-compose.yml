@@ -1,0 +1,18 @@
+services:
+  web-video-recorder:
+    build: .
+    container_name: web-video-recorder
+    restart: unless-stopped
+    ports:
+      - "${HOST_IP:-127.0.0.1}:${HOST_PORT:-3000}:3000"
+    environment:
+      TZ: "${TZ:-Europe/Berlin}"
+      CONFIG_DIR: /config
+      RECORDINGS_DIR: /recordings
+      PORT: 3000
+      BIND_HOST: 0.0.0.0
+      PLAYLIST_REFRESH_MINUTES: "${PLAYLIST_REFRESH_MINUTES:-360}"
+      MIN_FREE_BYTES: "${MIN_FREE_BYTES:-1073741824}"
+    volumes:
+      - "${CONFIG_PATH:-./config}:/config"
+      - "${RECORDINGS_PATH:-./recordings}:/recordings"
