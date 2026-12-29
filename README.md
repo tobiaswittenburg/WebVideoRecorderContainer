@@ -1,52 +1,108 @@
 # Web Video Recorder
 
-A containerized IPTV recording web UI built with Astro. It uses FFmpeg stream-copy/remux to MKV, SQLite for configuration and history, and a host-mounted recordings folder.
+Schedule and manage recordings of publicly available IPTV streams from a lightweight web UI. The app runs on a Synology NAS or another Linux host, stores configuration and recordings on mounted volumes, and remuxes source streams to MKV without re-encoding.
 
-## Local development
+> **Network safety:** The app has no authentication. Bind it to a trusted LAN interface and do not expose it to the public Internet.
 
-Install Node.js 24 and FFmpeg, then run `npm ci`. To build and serve the Astro frontend with the API:
+## Features
 
-```sh
-CONFIG_DIR=./config RECORDINGS_DIR=./recordings BIND_HOST=127.0.0.1 npm start
-```
+- One-time, daily, and weekly schedules, including overlapping recordings.
+- Record-now with an absolute stop time or a duration.
+- Add channels manually or import and refresh M3U/M3U8 playlists.
+- Preserve playlist metadata and custom HTTP headers.
+- MKV output using FFmpeg stream copy.
+- Direct, downloadable links for saved recordings.
+- Persistent SQLite configuration and recordings storage; no automatic recording cleanup.
+- Free-space threshold that blocks new recordings when storage is low.
 
-Open `http://localhost:3000`. To develop the frontend with hot reload, run the API separately:
+## Run on Synology or Docker
 
-```sh
-CONFIG_DIR=./config RECORDINGS_DIR=./recordings BIND_HOST=127.0.0.1 npm run dev:server
-```
+1. Copy the project to the NAS and create the config and recordings directories. For example:
 
-In another terminal, run `npm run dev` and open the Astro URL it displays. Astro proxies `/api` requests to the API on port 3000. The Astro development server is intended for local use only.
+   ```sh
+   mkdir -p /volume1/docker/web-video-recorder/config /volume1/video/recordings
+   ```
 
-## Synology Container Manager setup
-
-1. Create `/volume1/docker/web-video-recorder/config` and `/volume1/video/recordings`.
-2. Copy `.env.example` to `.env` and set `HOST_IP` to one trusted LAN interface address.
-3. Copy the project to `/volume1/docker/web-video-recorder` and run:
+2. Copy `.env.example` to `.env`. Set `HOST_IP` to the NAS interface address that trusted clients should use, and set `CONFIG_PATH` and `RECORDINGS_PATH` to the directories you created.
+3. From the project directory, build and start the container:
 
    ```sh
    docker compose up -d --build
    ```
 
-4. Open `http://<Synology-LAN-IP>:3000`.
+4. Open `http://<HOST_IP>:3000`.
 
-Keep `HOST_IP=127.0.0.1` to block LAN access, or set it to a specific Synology LAN address to expose the UI only there. The app has no authentication; do not publish it through a router or reverse proxy without adding access control.
+The default `HOST_IP=127.0.0.1` allows access only from the host. To use the app from other devices on your LAN, set it to a trusted NAS LAN address. Since there is no authentication, do not forward this port or publish it through an unauthenticated reverse proxy.
+
+To update the container after changing code:
+
+```sh
+docker compose up -d --build
+```
+
+View container logs with:
+
+```sh
+docker compose logs -f web-video-recorder
+```
 
 ## Configuration
 
-- `CONFIG_PATH`: persistent application database folder.
-- `RECORDINGS_PATH`: recording destination.
-- `TZ`: container and schedule timezone.
-- `PLAYLIST_REFRESH_MINUTES`: interval for refreshing playlist URLs.
-- `MIN_FREE_BYTES`: free-space threshold that blocks new recordings.
+Docker Compose reads these values from `.env`:
 
-## Features
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `HOST_IP` | `127.0.0.1` | Host interface to bind; use a trusted LAN address for LAN access. |
+| `HOST_PORT` | `3000` | Port exposed on the host. |
+| `TZ` | `Europe/Berlin` | Container timezone used by schedules and server-side timestamps. |
+| `CONFIG_PATH` | `./config` | Host directory mounted at `/config` for the SQLite database. |
+| `RECORDINGS_PATH` | `./recordings` | Host directory mounted at `/recordings` for MKV files. |
+| `PLAYLIST_REFRESH_MINUTES` | `360` | Automatic playlist refresh interval. |
+| `MIN_FREE_BYTES` | `1073741824` | Free-space threshold below which new recordings are blocked. |
 
-- One-time, daily, and weekly schedules.
-- Overlapping recordings are allowed.
-- Record-now with an absolute stop time or duration.
-- Manual M3U/M3U8 channel entry and playlist URL import.
-- Playlist HTTP headers and standard channel metadata.
-- MKV output with FFmpeg stream copy and no re-encoding.
-- Automatic file collision suffixes.
-- No automatic recording cleanup.
+`CONFIG_PATH` and `RECORDINGS_PATH` are host paths used by Compose. Inside the container, the server reads `CONFIG_DIR=/config` and `RECORDINGS_DIR=/recordings`.
+
+## Local development
+
+Use Node.js 24 and install FFmpeg, then install dependencies:
+
+```sh
+npm ci
+```
+
+To build the frontend and serve the app with its API on port 3000:
+
+```sh
+CONFIG_DIR=./config RECORDINGS_DIR=./recordings BIND_HOST=127.0.0.1 npm start
+```
+
+For frontend hot reload, run the API and Astro dev server in separate terminals. The API listens on port 3000 and Astro proxies `/api` requests to it:
+
+```sh
+CONFIG_DIR=./config RECORDINGS_DIR=./recordings BIND_HOST=127.0.0.1 npm run dev:server
+```
+
+```sh
+npm run dev
+```
+
+Open the Astro URL printed in the terminal (by default, `http://127.0.0.1:4321`).
+
+## Build and tests
+
+```sh
+npm run build
+npm test
+```
+
+Run one form test by name:
+
+```sh
+node --test --test-name-pattern='playlist form resets and refreshes after asynchronous submission' test/forms.test.js
+```
+
+## Documentation
+
+The [user and deployment guides](https://tobiaswittenburg.github.io/WebVideoRecorderContainer/) are published separately with GitHub Pages. GitHub Pages hosts the documentation only; the recorder needs its Node.js and FFmpeg backend on the NAS or Linux host.
+
+To enable publishing, open the repository’s **Settings → Pages** and set the build and deployment source to **GitHub Actions**. Updates to `docs/` on `main` are then published by the Pages workflow. GitHub Pages sites are public, even when the source repository is private; private-repository publishing also requires a GitHub plan that supports it ([GitHub Pages availability](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)).

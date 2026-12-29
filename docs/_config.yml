@@ -1,0 +1,9 @@
+title: Web Video Recorder
+description: Deployment and operating guides for Web Video Recorder.
+url: https://tobiaswittenburg.github.io
+baseurl: /WebVideoRecorderContainer
+theme: minima
+header_pages:
+  - installation.md
+  - configuration.md
+  - operations.md
