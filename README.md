@@ -10,7 +10,7 @@ Schedule and manage recordings of publicly available IPTV streams from a lightwe
 - Record-now with an absolute stop time or a duration.
 - Add channels manually or import and refresh M3U/M3U8 playlists.
 - Preserve playlist metadata and custom HTTP headers.
-- MKV output using FFmpeg stream copy.
+- MKV output using FFmpeg stream copy of video and audio tracks. Subtitle tracks are not recorded.
 - Direct, downloadable links for saved recordings.
 - Persistent SQLite configuration and recordings storage; no automatic recording cleanup.
 - Free-space threshold that blocks new recordings when storage is low.

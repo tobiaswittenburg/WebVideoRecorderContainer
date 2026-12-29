@@ -16,6 +16,8 @@ const port = Number(process.env.PORT || 3000);
 const bindHost = process.env.BIND_HOST || "0.0.0.0";
 const refreshIntervalMinutes = Number(process.env.PLAYLIST_REFRESH_MINUTES || 360);
 const minFreeBytes = Number(process.env.MIN_FREE_BYTES || 1024 * 1024 * 1024);
+const stopGraceMs = Number(process.env.STOP_GRACE_MS || 30_000);
+const killGraceMs = Number(process.env.KILL_GRACE_MS || 10_000);
 
 await fsp.mkdir(configDir, { recursive: true });
 await fsp.mkdir(recordingsDir, { recursive: true });
@@ -207,33 +209,49 @@ async function startRecording(channelId, scheduleId = null, stopAt = null) {
     "-loglevel", "warning",
     ...ffmpegHeaders(JSON.parse(channel.headers || "{}")),
     "-i", channel.url,
-    "-map", "0",
+    // Subtitle tracks in live HLS can stay empty, which makes FFmpeg wait forever and ignore -t.
+    "-map", "0:v?",
+    "-map", "0:a?",
     "-c", "copy",
     "-t", String(duration),
     "-f", "matroska",
     "-y",
     filePath
   ];
-  const process = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
-  activeJobs.set(recordingId, process);
+  const child = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+  const job = { child, stopRequested: false };
+  // -t counts stream time, so a stalled stream also needs a wall-clock limit.
+  job.deadline = setTimeout(() => {
+    addMessage("warning", `Recording overran its stop time, stopping: ${channel.name}`);
+    stopActiveRecording(recordingId);
+  }, duration * 1000 + stopGraceMs);
+  activeJobs.set(recordingId, job);
+  const finishJob = () => {
+    clearTimeout(job.deadline);
+    clearTimeout(job.killTimer);
+    activeJobs.delete(recordingId);
+  };
   let stderr = "";
-  process.stderr.on("data", (chunk) => {
+  child.stderr.on("data", (chunk) => {
     stderr = (stderr + chunk.toString()).slice(-4000);
   });
-  process.on("error", (error) => {
+  child.on("error", (error) => {
+    finishJob();
     db.prepare("UPDATE recordings SET status = 'failed', error = ? WHERE id = ?")
       .run(error.message, recordingId);
-    activeJobs.delete(recordingId);
     addMessage("error", `Recording failed: ${channel.name}: ${error.message}`);
   });
-  process.on("exit", (code) => {
-    activeJobs.delete(recordingId);
-    if (code === 0) {
+  child.on("exit", (code, signal) => {
+    finishJob();
+    const stoppedCleanly = job.stopRequested && signal !== "SIGKILL" && fs.existsSync(filePath) && fs.statSync(filePath).size > 0;
+    if (code === 0 || stoppedCleanly) {
       db.prepare("UPDATE recordings SET status = 'completed', error = NULL WHERE id = ?").run(recordingId);
       addMessage("info", `Completed recording: ${channel.name}`);
-    } else if (!activeJobs.has(recordingId)) {
-      db.prepare("UPDATE recordings SET status = 'failed', error = ? WHERE id = ?")
-        .run(stderr || `ffmpeg exited with code ${code}`, recordingId);
+    } else {
+      const reason = signal === "SIGKILL"
+        ? "FFmpeg did not respond and was force-stopped; the file may be incomplete"
+        : stderr || `ffmpeg exited with code ${code}`;
+      db.prepare("UPDATE recordings SET status = 'failed', error = ? WHERE id = ?").run(reason, recordingId);
       addMessage("error", `Recording failed: ${channel.name}`);
     }
   });
@@ -242,9 +260,11 @@ async function startRecording(channelId, scheduleId = null, stopAt = null) {
 }
 
 function stopActiveRecording(recordingId) {
-  const process = activeJobs.get(recordingId);
-  if (!process) return false;
-  process.kill("SIGTERM");
+  const job = activeJobs.get(recordingId);
+  if (!job) return false;
+  job.stopRequested = true;
+  job.child.kill("SIGTERM");
+  job.killTimer ??= setTimeout(() => job.child.kill("SIGKILL"), killGraceMs);
   db.prepare("UPDATE recordings SET status = 'stopping' WHERE id = ?").run(recordingId);
   return true;
 }
