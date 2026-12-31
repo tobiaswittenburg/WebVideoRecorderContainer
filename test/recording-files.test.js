@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { access, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
@@ -49,6 +49,7 @@ test("completed recordings have downloadable links and are not counted as active
       ...process.env,
       CONFIG_DIR: configDir,
       RECORDINGS_DIR: recordingsDir,
+      LOG_DIR: path.join(root, "log"),
       PORT: String(port),
       BIND_HOST: "127.0.0.1"
     },
@@ -106,6 +107,9 @@ test("completed recordings have downloadable links and are not counted as active
     const statuses = database.prepare("SELECT DISTINCT status FROM recordings ORDER BY status").all();
     assert.deepEqual(statuses.map((row) => row.status), ["completed", "failed"]);
     database.close();
+
+    const logFile = await readFile(path.join(root, "log", "app.log"), "utf8");
+    assert.equal(logFile.match(/\[info\] \[system\] .*listening on/g).length, 2, "a restart appends to the log file");
   } finally {
     if (server.exitCode === null && server.signalCode === null) {
       const exited = once(server, "exit");

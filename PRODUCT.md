@@ -37,6 +37,7 @@ WebVideoRecorderContainer combines stream scheduling, channel and playlist manag
 - Use channel name plus start timestamp for filenames and numeric suffixes to avoid collisions.
 - Keep recordings indefinitely; do not add automatic cleanup.
 - Block new recordings below the configured free-space threshold and report storage warnings.
+- Show a persistent, live-updating log of activity and failures in the UI.
 - Do not expose the service publicly without authentication.
 
 ## Brand Commitments
@@ -48,8 +49,8 @@ WebVideoRecorderContainer combines stream scheduling, channel and playlist manag
 
 - `README.md`: deployment, local development, configuration, security, and feature overview.
 - `requirements.md`: product requirements for scheduling, channel management, recording, storage, and access.
-- `src/pages/index.astro` and `src/app.js`: incumbent web UI and API interactions.
-- `server.js`: Express API, FFmpeg recording, scheduling, and storage behavior.
+- `src/pages/index.astro`, `src/components/`, and `src/lib/api.js`: React web UI and API interactions.
+- `server.js` and `server/`: Express API, FFmpeg recording, scheduling, and storage behavior.
 - `docker-compose.yml` and `Dockerfile`: container deployment and persistent volumes.
 - `test/`: automated tests for application behavior.
 

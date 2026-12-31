@@ -9,6 +9,7 @@ services:
       TZ: "${TZ:-Europe/Berlin}"
       CONFIG_DIR: /config
       RECORDINGS_DIR: /recordings
+      LOG_DIR: /log
       PORT: 3000
       BIND_HOST: 0.0.0.0
       PLAYLIST_REFRESH_MINUTES: "${PLAYLIST_REFRESH_MINUTES:-360}"
@@ -16,3 +17,4 @@ services:
     volumes:
       - "${CONFIG_PATH:-./config}:/config"
       - "${RECORDINGS_PATH:-./recordings}:/recordings"
+      - "${LOG_PATH:-./log}:/log"

@@ -18,6 +18,7 @@ const ignoreStop = args[args.indexOf("-i") + 1].includes("unresponsive");
 process.on("SIGTERM", () => { if (!ignoreStop) process.exit(255); });
 fs.writeFileSync(args.at(-1) + ".args", JSON.stringify(args));
 fs.writeFileSync(args.at(-1), "data");
+process.stderr.write("fake stream <warning>\\n");
 setInterval(() => {}, 1000);
 `;
 
@@ -53,6 +54,7 @@ test("recordings end even when FFmpeg overruns or ignores the stop request", asy
       PATH: `${root}${path.delimiter}${process.env.PATH}`,
       CONFIG_DIR: path.join(root, "config"),
       RECORDINGS_DIR: path.join(root, "recordings"),
+      LOG_DIR: path.join(root, "log"),
       PORT: String(port),
       BIND_HOST: "127.0.0.1",
       MIN_FREE_BYTES: "0",
@@ -106,6 +108,31 @@ test("recordings end even when FFmpeg overruns or ignores the stop request", asy
 
     const expired = await post("/schedules", { ...schedule, stop_at: new Date(Date.now() - 1000).toISOString() });
     assert.match(expired.error, /future/);
+
+    const logs = async (query = "") => (await fetch(`${baseUrl}/logs${query}`)).json();
+    const errors = await logs("?level=error");
+    assert.ok(errors.every((entry) => entry.level === "error"));
+    assert.ok(errors.some((entry) => /Recording failed: unresponsive/.test(entry.message) && /fake stream/.test(entry.detail)));
+    const all = await logs();
+    assert.ok(all.some((entry) => entry.category === "api" && /POST \/api\/schedules failed \(400\).*future/.test(entry.message)));
+    assert.ok(all.some((entry) => entry.category === "ffmpeg"), "FFmpeg output is logged");
+
+    const malformed = await fetch(`${baseUrl}/channels`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{"
+    });
+    assert.equal(malformed.status, 400);
+    assert.ok((await malformed.json()).error);
+    const newer = await logs(`?after=${all.at(-1).id}`);
+    assert.equal(newer.length, 1);
+    assert.match(newer[0].message, /POST \/api\/channels failed/);
+
+    // A due schedule for a deleted channel is retried every second but reported once.
+    await post("/schedules", { channel_id: 1, start_at: new Date(Date.now() + 500).toISOString(), stop_at: new Date(Date.now() + 60_000).toISOString(), recurrence: "daily" });
+    await fetch(`${baseUrl}/channels/1`, { method: "DELETE" });
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const skipped = (await logs("?level=error")).filter((entry) => entry.category === "schedule");
+    assert.equal(skipped.length, 1);
+    assert.match(skipped[0].message, /Channel not found/);
   } finally {
     const exited = once(server, "exit");
     server.kill("SIGTERM");

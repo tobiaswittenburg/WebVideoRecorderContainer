@@ -10,6 +10,7 @@ dist/
 # Persistent application data and recordings.
 config/
 recordings/
+/log/
 
 # macOS
 .DS_Store

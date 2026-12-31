@@ -14,16 +14,17 @@ Schedule and manage recordings of publicly available IPTV streams from a lightwe
 - Direct, downloadable links for saved recordings.
 - Persistent SQLite configuration and recordings storage; no automatic recording cleanup.
 - Free-space threshold that blocks new recordings when storage is low.
+- Live **Log** tab with error reporting and FFmpeg output; the newest 5,000 entries survive restarts.
 
 ## Run on Synology or Docker
 
-1. Copy the project to the NAS and create the config and recordings directories. For example:
+1. Copy the project to the NAS and create the config, log, and recordings directories. For example:
 
    ```sh
-   mkdir -p /volume1/docker/web-video-recorder/config /volume1/video/recordings
+   mkdir -p /volume1/docker/web-video-recorder/config /volume1/docker/web-video-recorder/log /volume1/video/recordings
    ```
 
-2. Copy `.env.example` to `.env`. Set `HOST_IP` to the NAS interface address that trusted clients should use, and set `CONFIG_PATH` and `RECORDINGS_PATH` to the directories you created.
+2. Copy `.env.example` to `.env`. Set `HOST_IP` to the NAS interface address that trusted clients should use, and set `CONFIG_PATH`, `LOG_PATH`, and `RECORDINGS_PATH` to the directories you created.
 3. From the project directory, build and start the container:
 
    ```sh
@@ -77,10 +78,11 @@ Docker Compose reads these values from `.env`:
 | `TZ` | `Europe/Berlin` | Container timezone used by schedules and server-side timestamps. |
 | `CONFIG_PATH` | `./config` | Host directory mounted at `/config` for the SQLite database. |
 | `RECORDINGS_PATH` | `./recordings` | Host directory mounted at `/recordings` for MKV files. |
+| `LOG_PATH` | `./log` | Host directory mounted at `/log` for the text log `app.log`. |
 | `PLAYLIST_REFRESH_MINUTES` | `360` | Automatic playlist refresh interval. |
 | `MIN_FREE_BYTES` | `1073741824` | Free-space threshold below which new recordings are blocked. |
 
-`CONFIG_PATH` and `RECORDINGS_PATH` are host paths used by Compose. Inside the container, the server reads `CONFIG_DIR=/config` and `RECORDINGS_DIR=/recordings`.
+`CONFIG_PATH`, `RECORDINGS_PATH`, and `LOG_PATH` are host paths used by Compose. Inside the container, the server reads `CONFIG_DIR=/config`, `RECORDINGS_DIR=/recordings`, and `LOG_DIR=/log`.
 
 ## Local development
 
@@ -93,13 +95,13 @@ npm ci
 To build the frontend and serve the app with its API on port 3000:
 
 ```sh
-CONFIG_DIR=./config RECORDINGS_DIR=./recordings BIND_HOST=127.0.0.1 npm start
+CONFIG_DIR=./config RECORDINGS_DIR=./recordings LOG_DIR=./log BIND_HOST=127.0.0.1 npm start
 ```
 
 For frontend hot reload, run the API and Astro dev server in separate terminals. The API listens on port 3000 and Astro proxies `/api` requests to it:
 
 ```sh
-CONFIG_DIR=./config RECORDINGS_DIR=./recordings BIND_HOST=127.0.0.1 npm run dev:server
+CONFIG_DIR=./config RECORDINGS_DIR=./recordings LOG_DIR=./log BIND_HOST=127.0.0.1 npm run dev:server
 ```
 
 ```sh
@@ -107,6 +109,28 @@ npm run dev
 ```
 
 Open the Astro URL printed in the terminal (by default, `http://127.0.0.1:4321`).
+
+## Project layout
+
+```text
+server.js              entry point: creates the services, timers and HTTP server
+server/
+  app.js               Express app and middleware order
+  routes/              one router per API resource
+  recorder.js          recording lifecycle
+  ffmpeg-job.js        one FFmpeg process
+  scheduler.js         due schedules
+  playlist-service.js  playlist import and refresh
+  logger.js            persistent log
+  database.js          SQLite schema and upgrades
+src/
+  pages/, layouts/     Astro page shell
+  components/          React components, one folder per tab
+  hooks/               polling, log following
+  lib/                 API client and date helpers
+```
+
+The UI is a single React island (`RecorderApp`) that holds the data shared between tabs and passes it to the panels. Components call the backend only through `src/lib/api.js`.
 
 ## Build and tests
 

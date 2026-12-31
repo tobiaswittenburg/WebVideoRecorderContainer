@@ -56,6 +56,12 @@ The UI must allow the user to:
 - Do not automatically delete recordings.
 - When disk space becomes full or falls below the application-required threshold, stop new recordings and report a storage warning.
 
+## Logging
+
+- Keep a persistent log of activity and failures, including FFmpeg errors.
+- Show it in the UI with continuous updates and error reporting.
+- Append it to a text file in the `/log` storage mapping, without truncating or rotating it.
+
 ## Access and Security
 
 - The application does not require authentication.

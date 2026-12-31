@@ -7,13 +7,13 @@ permalink: /installation/
 ## Synology Container Manager or Docker Compose
 
 1. Copy the repository to the NAS or Linux host.
-2. Create persistent directories for configuration and recordings. Example Synology paths:
+2. Create persistent directories for configuration, the log, and recordings. Example Synology paths:
 
    ```sh
-   mkdir -p /volume1/docker/web-video-recorder/config /volume1/video/recordings
+   mkdir -p /volume1/docker/web-video-recorder/config /volume1/docker/web-video-recorder/log /volume1/video/recordings
    ```
 
-3. Copy `.env.example` to `.env`. Set `HOST_IP` to the trusted NAS interface address and set `CONFIG_PATH` and `RECORDINGS_PATH` to the directories from step 2.
+3. Copy `.env.example` to `.env`. Set `HOST_IP` to the trusted NAS interface address and set `CONFIG_PATH`, `LOG_PATH`, and `RECORDINGS_PATH` to the directories from step 2.
 4. In the project directory, build and start the service:
 
    ```sh
@@ -60,7 +60,7 @@ Requirements: Node.js 24 and FFmpeg.
 
 ```sh
 npm ci
-CONFIG_DIR=./config RECORDINGS_DIR=./recordings BIND_HOST=127.0.0.1 npm run dev:server
+CONFIG_DIR=./config RECORDINGS_DIR=./recordings LOG_DIR=./log BIND_HOST=127.0.0.1 npm run dev:server
 ```
 
 In another terminal:

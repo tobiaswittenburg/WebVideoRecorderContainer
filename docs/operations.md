@@ -24,14 +24,22 @@ Open **Recordings**. Select the linked filename to download its MKV file. Use th
 
 Recordings are stored in the mounted `RECORDINGS_PATH` directory. They are not automatically deleted. If free space drops below `MIN_FREE_BYTES`, new recordings are blocked until space is available.
 
+## Read the log
+
+Open **Log** to find out what failed. It updates every two seconds and lists recording starts and results, FFmpeg output, missed or failed schedules, playlist refresh failures, rejected requests, and server crashes. Select **Details** on an entry to see the FFmpeg output or error trace. Use **Show** to limit the list to warnings and errors. The tab shows the number of errors you have not seen yet.
+
+The list follows new entries while you are scrolled to the end. The newest 5,000 entries are kept in the config volume and survive restarts. Details can contain stream URLs, including any access tokens in them.
+
+Every entry is also appended to `app.log` in the `LOG_PATH` directory, so you can read it without the web UI. The app never truncates or rotates this file; rename or delete it if it grows too large, and a new one is started with the next entry.
+
 ## Troubleshooting
 
 - **The app is unreachable:** Confirm `HOST_IP` is bound to the intended interface and that the client is on the trusted LAN. Check `HOST_PORT` and container status.
-- **A recording does not start:** Check the channel URL, playlist headers, available disk space, and container logs.
-- **A recording has failed or is still stopping:** Inspect the recordings list and logs for FFmpeg errors. An interrupted MKV may not have a finalized trailer.
+- **A recording does not start:** Check the channel URL, playlist headers, available disk space, and the **Log** tab.
+- **A recording has failed or is still stopping:** Inspect the recordings list and the **Log** tab for FFmpeg errors. An interrupted MKV may not have a finalized trailer.
 - **Playlist refresh fails:** Confirm the source URL is reachable from the NAS and that its playlist is valid.
 
-View logs with:
+If the web UI is unreachable, view the same entries in the container output:
 
 ```sh
 docker compose logs -f web-video-recorder
