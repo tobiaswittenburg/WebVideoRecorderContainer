@@ -48,8 +48,9 @@ export default function RecorderApp() {
 
   return (
     <main>
-      <Header activeRecordings={recordingState?.status.activeRecordings ?? 0} />
-      <TabNav tabs={tabs} activeTab={activeTab} onSelect={setActiveTab} />
+      <Header activeRecordings={recordingState?.status.activeRecordings ?? 0}>
+        <TabNav tabs={tabs} activeTab={activeTab} onSelect={setActiveTab} />
+      </Header>
       <SchedulePanel active={activeTab === "schedule"} channels={channels} schedules={schedules} onChange={reloadSchedules} />
       <RecordPanel active={activeTab === "record"} channels={channels} onStarted={reloadRecordings} />
       <ChannelsPanel active={activeTab === "channels"} channels={channels} playlists={playlists} onChange={reloadAll} />
