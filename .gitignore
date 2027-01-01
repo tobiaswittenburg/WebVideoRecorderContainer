@@ -8,8 +8,8 @@ dist/
 !.env.example
 
 # Persistent application data and recordings.
-config/
-recordings/
+/config/
+/recordings/
 /log/
 
 # macOS
