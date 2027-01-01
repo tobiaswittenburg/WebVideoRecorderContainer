@@ -58,14 +58,16 @@ docker login ghcr.io -u <github-username>
 In `docker-compose.yml`, replace `build: .` with the image, then start the service:
 
 ```yaml
-image: ghcr.io/tobiaswittenburg/webvideorecordercontainer:1.0.5
+image: ghcr.io/tobiaswittenburg/webvideorecordercontainer:1.1.0
 ```
 
 ```sh
 docker compose up -d
 ```
 
-To publish a new release, set the version in `package.json`, commit and push to `main`, then push a matching tag such as `v1.0.6`.
+When upgrading from 1.0.x, also add `LOG_DIR: /log` to `environment` and `"${LOG_PATH:-./log}:/log"` to `volumes` in `docker-compose.yml`, so you can access the text log on the host.
+
+To publish a new release, set the version in `package.json`, commit and push to `main`, then push a matching tag such as `v1.1.1`.
 
 ## Configuration
 

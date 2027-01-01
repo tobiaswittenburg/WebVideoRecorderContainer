@@ -35,8 +35,10 @@ docker login ghcr.io -u <github-username>
 In `docker-compose.yml`, replace `build: .` with the image, then run `docker compose up -d`:
 
 ```yaml
-image: ghcr.io/tobiaswittenburg/webvideorecordercontainer:1.0.5
+image: ghcr.io/tobiaswittenburg/webvideorecordercontainer:1.1.0
 ```
+
+When upgrading from 1.0.x, also add `LOG_DIR: /log` to `environment` and `"${LOG_PATH:-./log}:/log"` to `volumes` in `docker-compose.yml`, so you can access the text log on the host.
 
 ## Check the container
 
