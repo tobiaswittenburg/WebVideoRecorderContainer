@@ -6,6 +6,14 @@ function headerArgs(headers) {
   return ["-headers", value];
 }
 
+export function isFfmpegProblem(output) {
+  return output.split(/\r?\n/).some((line) => {
+    const text = line.trim();
+    if (!text) return false;
+    return !/mime type is not rfc8216 compliant|Increasing reorder buffer to \d+/.test(text);
+  });
+}
+
 // One FFmpeg process: its arguments, error output, deadline and stop handling.
 export class FfmpegJob {
   constructor({ url, headers, duration, filePath, stopGraceMs, killGraceMs, outputDelayMs, onOverrun, onOutput, onError, onExit }) {
@@ -19,6 +27,11 @@ export class FfmpegJob {
       "-hide_banner",
       "-loglevel", "warning",
       ...headerArgs(headers),
+      "-reconnect", "1",
+      "-reconnect_streamed", "1",
+      "-reconnect_on_network_error", "1",
+      "-reconnect_on_http_error", "500,502,503,504",
+      "-reconnect_delay_max", "5",
       "-i", url,
       // Subtitle tracks in live HLS can stay empty, which makes FFmpeg wait forever and ignore -t.
       "-map", "0:v?",
@@ -57,7 +70,7 @@ export class FfmpegJob {
   flushOutput() {
     clearTimeout(this.outputTimer);
     this.outputTimer = undefined;
-    if (this.unreported.trim()) this.onOutput(this.unreported);
+    if (this.unreported.trim()) this.onOutput(this.unreported, isFfmpegProblem(this.unreported));
     this.unreported = "";
   }
 

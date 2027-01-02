@@ -90,6 +90,8 @@ test("recordings end even when FFmpeg overruns or ignores the stop request", asy
     const args = await until(async () =>
       JSON.parse(await readFile(path.join(root, "recordings", `${manual.name}.args`), "utf8")));
     assert.ok(!args.includes("0"), "must not map every input stream, including empty subtitle tracks");
+    assert.equal(args[args.indexOf("-reconnect") + 1], "1", "HTTP inputs reconnect after disconnects");
+    assert.equal(args[args.indexOf("-reconnect_streamed") + 1], "1", "streamed inputs can reconnect");
     await post(`/recordings/${manual.id}/stop`, {});
     assert.equal((await finished(manual.id)).status, "completed");
 

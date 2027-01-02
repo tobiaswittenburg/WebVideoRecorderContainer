@@ -54,7 +54,13 @@ export class Recorder {
         this.logger.warning("recording", `Recording overran its stop time, stopping: ${channel.name}`);
         this.stop(id);
       },
-      onOutput: (output) => this.logger.warning("ffmpeg", `FFmpeg reported problems: ${channel.name}`, output),
+      onOutput: (output, isProblem) => {
+        if (isProblem) {
+          this.logger.warning("ffmpeg", `FFmpeg reported stream problems: ${channel.name}`, output);
+        } else {
+          this.logger.info("ffmpeg", `FFmpeg source diagnostics: ${channel.name}`, output);
+        }
+      },
       onError: (error) => this.handleSpawnError(recording, error),
       onExit: (exit) => this.handleExit(recording, exit)
     }));
